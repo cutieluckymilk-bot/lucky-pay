@@ -3,7 +3,11 @@ import { getStore } from "@netlify/blobs";
 
 // src/availability.ts
 function canPay(s, i) {
+  if (i === 2) return /^data:image\/(png|jpeg|webp);base64,/.test(qrImage(s) || "");
   return !!(s?.owner?.trim() && s?.["bank" + i]?.trim() && /^[0-9]{6,20}$/.test((s?.["num" + i] || "").replace(/[ -]/g, "")));
+}
+function qrImage(s) {
+  return s?.qrMode === "banner" ? s.banner : s?.qrMode === "image" ? s.maeQR : "";
 }
 
 // src/core.ts
@@ -46,9 +50,9 @@ async function serve(request, env) {
       const { pic, amount, detail, channel, version } = data;
       const settings = await read("settings");
       if (!canPay(settings, channel) || settings.version !== version) return reply({}, 409);
-      if (typeof pic !== "string" || !pic.startsWith("data:image/jpeg;base64,/9j/") || pic.length > 36e5 || !Number.isFinite(amount) || amount <= 0 || Number(amount.toFixed(2)) !== amount || amount > 99999999 || typeof detail !== "string" || detail.length > 160 || ![0, 1].includes(channel)) return reply({}, 400);
+      if (typeof pic !== "string" || !pic.startsWith("data:image/jpeg;base64,/9j/") || pic.length > 36e5 || !Number.isFinite(amount) || amount <= 0 || Number(amount.toFixed(2)) !== amount || amount > 99999999 || typeof detail !== "string" || detail.length > 160 || ![0, 1, 2].includes(channel)) return reply({}, 400);
       const time = Date.now(), id = 9999999999999 - time + "-" + crypto.randomUUID();
-      const row = { id, time, amount, detail, channel, bank: settings?.["bank" + channel] || ["\u0E18\u0E19\u0E32\u0E04\u0E32\u0E23", "\u0E1E\u0E23\u0E49\u0E2D\u0E21\u0E40\u0E1E\u0E22\u0E4C"][channel], shop: settings?.name || "Lunelle", status: 0, demo: false, accountEnd: settings["num" + channel].replace(/[ -]/g, "").slice(-4) };
+      const row = { id, time, amount, detail, channel, bank: channel === 2 ? "\u0E41\u0E21\u0E48\u0E21\u0E13\u0E35 \u2022 QR Code" : settings?.["bank" + channel] || ["\u0E18\u0E19\u0E32\u0E04\u0E32\u0E23", "\u0E1E\u0E23\u0E49\u0E2D\u0E21\u0E40\u0E1E\u0E22\u0E4C"][channel], shop: settings?.name || "Lunelle", status: 0, demo: false, accountEnd: channel === 2 ? "" : settings["num" + channel].replace(/[ -]/g, "").slice(-4) };
       let bytes;
       try {
         bytes = Uint8Array.from(atob(pic.split(",")[1]), (v) => v.charCodeAt(0));
@@ -76,6 +80,7 @@ async function serve(request, env) {
         s["num" + i] = (s["num" + i] || "").trim();
         if (s["num" + i] && !canPay(s, i)) return reply({}, 400);
       }
+      if (s.qrMode && s.qrMode !== "off" && !canPay(s, 2)) return reply({}, 400);
       s.version = Date.now();
       await b.put("settings", JSON.stringify(s));
       return reply(s);
